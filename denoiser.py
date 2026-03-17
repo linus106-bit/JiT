@@ -31,6 +31,10 @@ class Denoiser(nn.Module):
         self.ema_params1 = None
         self.ema_params2 = None
 
+        # consistency flow matching
+        self.lambda_cm = args.lambda_cm
+        self.delta_t = args.delta_t
+
         # generation hyper params
         self.method = args.sampling_method
         self.steps = args.num_sampling_steps
@@ -49,18 +53,26 @@ class Denoiser(nn.Module):
     def forward(self, x, labels):
         labels_dropped = self.drop_labels(labels) if self.training else labels
 
-        t = self.sample_t(x.size(0), device=x.device).view(-1, *([1] * (x.ndim - 1)))
+        t1 = self.sample_t(x.size(0), device=x.device).view(-1, *([1] * (x.ndim - 1)))
+        t2 = (t1 + self.delta_t).clamp(max=1.0 - self.t_eps)
         e = torch.randn_like(x) * self.noise_scale
 
-        z = t * x + (1 - t) * e
-        v = (x - z) / (1 - t).clamp_min(self.t_eps)
+        z1 = t1 * x + (1 - t1) * e
+        z2 = t2 * x + (1 - t2) * e
+        v1 = (x - z1) / (1 - t1).clamp_min(self.t_eps)
 
-        x_pred = self.net(z, t.flatten(), labels_dropped)
-        v_pred = (x_pred - z) / (1 - t).clamp_min(self.t_eps)
+        x_pred1 = self.net(z1, t1.flatten(), labels_dropped)
+        v_pred1 = (x_pred1 - z1) / (1 - t1).clamp_min(self.t_eps)
 
-        # l2 loss
-        loss = (v - v_pred) ** 2
-        loss = loss.mean(dim=(1, 2, 3)).mean()
+        # flow matching loss
+        loss = (v1 - v_pred1).pow(2).mean(dim=(1, 2, 3)).mean()
+
+        # velocity consistency loss (CFM)
+        if self.lambda_cm > 0:
+            with torch.no_grad():
+                x_pred2 = self.net(z2, t2.flatten(), labels_dropped)
+                v_pred2 = (x_pred2 - z2) / (1 - t2).clamp_min(self.t_eps)
+            loss = loss + self.lambda_cm * (v_pred1 - v_pred2).pow(2).mean(dim=(1, 2, 3)).mean()
 
         return loss
 

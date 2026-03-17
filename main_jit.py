@@ -56,6 +56,12 @@ def get_args_parser():
     parser.add_argument('--t_eps', default=5e-2, type=float)
     parser.add_argument('--label_drop_prob', default=0.1, type=float)
 
+    # Consistency Flow Matching
+    parser.add_argument('--lambda_cm', default=0.0, type=float,
+                        help='Velocity consistency loss weight (0 = standard FM)')
+    parser.add_argument('--delta_t', default=0.1, type=float,
+                        help='Timestep gap for consistency pairs (t2 = t1 + delta_t)')
+
     parser.add_argument('--seed', default=0, type=int)
     parser.add_argument('--start_epoch', default=0, type=int, metavar='N',
                         help='Starting epoch')
