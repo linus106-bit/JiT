@@ -24,6 +24,7 @@ class Denoiser(nn.Module):
         self.P_std = args.P_std
         self.t_eps = args.t_eps
         self.noise_scale = args.noise_scale
+        self.prediction_type = args.prediction_type
 
         # ema
         self.ema_decay1 = args.ema_decay1
@@ -53,13 +54,21 @@ class Denoiser(nn.Module):
         e = torch.randn_like(x) * self.noise_scale
 
         z = t * x + (1 - t) * e
-        v = (x - z) / (1 - t).clamp_min(self.t_eps)
+        v = (x - z) / (1 - t).clamp_min(self.t_eps)  # = x - e
 
         x_pred = self.net(z, t.flatten(), labels_dropped)
-        v_pred = (x_pred - z) / (1 - t).clamp_min(self.t_eps)
 
         # l2 loss
-        loss = (v - v_pred) ** 2
+        if self.prediction_type == 'v':
+            v_pred = (x_pred - z) / (1 - t).clamp_min(self.t_eps)
+            loss = (v - v_pred) ** 2
+        elif self.prediction_type == 'x':
+            loss = (x - x_pred) ** 2
+        elif self.prediction_type == 'epsilon':
+            e_pred = (z - t * x_pred) / (1 - t).clamp_min(self.t_eps)
+            loss = (e - e_pred) ** 2
+        else:
+            raise ValueError(f"Unknown prediction_type: {self.prediction_type}")
         loss = loss.mean(dim=(1, 2, 3)).mean()
 
         return loss
